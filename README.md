@@ -1,0 +1,59 @@
+# Path Rewind / 路径回溯 for Slay the Spire 2
+
+《杀戮尖塔2》版的塔1「Path Rewind / 路径回溯」同类 mod：每次打开地图自动保存当前运行状态，点击地图上**已走过的节点**即可回溯到该节点之后的状态，重新选择路线。
+
+> **适配手机**：作者已验证电脑端与手机端均可运行（PC / mobile verified by the author）。
+
+## 功能
+
+- 打开地图时自动为当前节点保存一份运行快照
+- 地图上的已走过节点变为可点击，点击后弹出确认框，确认即回溯
+- 快照写入独立目录，不改动游戏原始存档
+- 仅限单人模式；多人、Game Over、换房间过程中不触发
+- 每局最多保留 60 份快照，自动清理旧快照
+- 无额外依赖，无需前置 mod
+
+## 安装
+
+### Steam 创意工坊（推荐）
+订阅 Workshop 上的 **Path Rewind / 路径回溯**，在游戏内模组列表启用即可。
+
+### 手动安装
+把 `PathRewind.dll` 和 `PathRewind.json` 放进游戏的 `mods/PathRewind/` 目录：
+
+- Windows: `C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\mods\PathRewind\`
+-  Steam 库所在盘符同理：`<Steam库>\steamapps\common\Slay the Spire 2\mods\PathRewind\`
+
+## 使用方法
+
+1. 启用 mod 并开始一局单人游戏。
+2. 每次打开地图，都会自动保存当前进度快照。
+3. 在地图上点击任意**已走过**的节点（有快照的节点会亮起可点）。
+4. 在确认框中点「确认」，即回溯到该节点之后的状态，重新选择路线。
+5. 取消则不会有任何变化。
+
+快照位置：`%APPDATA%\SlayTheSpire2\PathRewind`（不会覆盖游戏原存档）。
+
+## 兼容性
+
+- 游戏版本：`v0.114.0`
+- 平台：**电脑与手机均可运行**（作者已验证）
+- 多人模式：不会触发回溯，避免破坏联机状态
+
+## 从源码构建
+
+需要 .NET 9 SDK，并让 `Sts2DataDir` 指向游戏数据目录（默认 `E:\steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64`，可在 `PathRewind.csproj` 中修改）：
+
+```bash
+dotnet build -c Release
+```
+
+产物为 `bin/Release/net9.0/PathRewind.dll`，与 `PathRewind.json` 一起放入游戏 `mods/PathRewind/` 即可。
+
+## 实现说明
+
+游戏会把已走过节点设为不可点击，因此本 mod 通过 Harmony 补丁改写 `NMapPoint.get_IsTravelable`，让有快照的已走过节点可点击，并在 `NMapPoint.OnRelease` 拦截点击；回溯时按游戏自身的存档恢复流程重建运行状态。
+
+## License
+
+MIT

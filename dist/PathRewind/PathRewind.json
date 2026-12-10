@@ -1,0 +1,12 @@
+{
+  "id": "PathRewind",
+  "name": "Path Rewind / 路径回溯",
+  "author": "WorkBuddy",
+  "description": "Click an already visited map node to rewind the run to that point. Snapshots are saved automatically each time the map opens. / 点击地图上已走过的节点，回溯到该节点之后的状态；每次打开地图自动保存快照。",
+  "version": "1.0.0",
+  "min_game_version": "0.114.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": true
+}

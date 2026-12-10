@@ -1,0 +1,5 @@
+bin/
+obj/
+*.pdb
+*.cache
+.DS_Store
