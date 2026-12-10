@@ -16,7 +16,7 @@
 ## 安装
 
 ### Steam 创意工坊（推荐）
-订阅 Workshop 上的 **Path Rewind / 路径回溯**，在游戏内模组列表启用即可。
+订阅 Workshop 上的 **Path Rewind / 路径回溯**（[item 3853732031](https://steamcommunity.com/sharedfiles/filedetails/?id=3853732031)），在游戏内模组列表启用即可。
 
 ### 手动安装
 把 `PathRewind.dll` 和 `PathRewind.json` 放进游戏的 `mods/PathRewind/` 目录：
