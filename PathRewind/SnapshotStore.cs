@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
@@ -15,6 +18,7 @@ internal sealed class SnapshotMeta
     public int Floor { get; set; }
     public string PointType { get; set; }
     public long SaveTime { get; set; }
+    /// <summary>Relative name inside ModStorage, not a filesystem path.</summary>
     public string File { get; set; }
 }
 
@@ -25,21 +29,20 @@ internal sealed class SnapshotIndex
 
 /// <summary>
 /// Persists run snapshots as game-format JSON so they survive a game restart.
-/// Stored under %APPDATA%\SlayTheSpire2\PathRewind and never touches game saves.
+/// Uses the official ModStorage API (no global filesystem access) so the mod
+/// conforms to the STS2 workshop rules. Never touches the game's own saves.
 /// </summary>
 internal static class SnapshotStore
 {
     private const int MaxSnapshotsPerRun = 60;
+    private const string IndexName = "index.json";
+    private const string CheckpointsFolder = "checkpoints";
 
     private static readonly object Gate = new();
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     private static SnapshotIndex _index;
-    private static string RootDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "SlayTheSpire2", "PathRewind");
-
-    private static string IndexPath => Path.Combine(RootDir, "index.json");
+    private static ModStorage Storage => ModStorage.For(MainFile.ModId);
 
     public static void Initialize()
     {
@@ -47,9 +50,9 @@ internal static class SnapshotStore
         {
             lock (Gate)
             {
-                Directory.CreateDirectory(RootDir);
+                Storage.CreateFolder(CheckpointsFolder);
                 LoadIndex();
-                MainFile.Logger.Info($"Snapshot directory: {RootDir} ({_index.Entries.Count} saved checkpoints)");
+                MainFile.Logger.Info($"Snapshot storage ready ({_index.Entries.Count} saved checkpoints)");
             }
         }
         catch (Exception e)
@@ -81,13 +84,13 @@ internal static class SnapshotStore
             {
                 LoadIndex();
 
-                string fileName = $"a{state.CurrentActIndex}_r{coord.row}_c{coord.col}.json";
-                string runDir = Path.Combine(RootDir, Sanitize(runId));
-                Directory.CreateDirectory(runDir);
-                string fullPath = Path.Combine(runDir, fileName);
-
-                // Game's own serializer keeps schema/version handling intact.
-                File.WriteAllText(fullPath, SaveManager.ToJson(run));
+                string runKey = RunKey(runId);
+                string name = $"{CheckpointsFolder}/{runKey}/a{state.CurrentActIndex}_r{coord.row}_c{coord.col}.json";
+                if (!Storage.WriteText(name, SaveManager.ToJson(run)))
+                {
+                    MainFile.Logger.Error($"Failed to write checkpoint: {name}");
+                    return;
+                }
 
                 SnapshotMeta existing = _index.Entries.FirstOrDefault(e =>
                     e.RunId == runId && e.Act == state.CurrentActIndex &&
@@ -98,7 +101,7 @@ internal static class SnapshotStore
                     existing.SaveTime = run.SaveTime;
                     existing.Floor = state.ActFloor;
                     existing.PointType = state.CurrentMapPoint?.PointType.ToString() ?? "";
-                    existing.File = fullPath;
+                    existing.File = name;
                 }
                 else
                 {
@@ -111,7 +114,7 @@ internal static class SnapshotStore
                         Floor = state.ActFloor,
                         PointType = state.CurrentMapPoint?.PointType.ToString() ?? "",
                         SaveTime = run.SaveTime,
-                        File = fullPath,
+                        File = name,
                     });
                 }
 
@@ -132,7 +135,7 @@ internal static class SnapshotStore
         {
             LoadIndex();
             return _index.Entries.FirstOrDefault(e =>
-                e.RunId == runId && e.Act == act && e.Row == row && e.Col == col && File.Exists(e.File));
+                e.RunId == runId && e.Act == act && e.Row == row && e.Col == col && Storage.Exists(e.File));
         }
     }
 
@@ -140,7 +143,7 @@ internal static class SnapshotStore
     {
         lock (Gate)
         {
-            return File.Exists(meta.File) ? File.ReadAllText(meta.File) : null;
+            return meta != null ? Storage.ReadText(meta.File) : null;
         }
     }
 
@@ -151,8 +154,9 @@ internal static class SnapshotStore
 
         try
         {
-            _index = File.Exists(IndexPath)
-                ? JsonSerializer.Deserialize<SnapshotIndex>(File.ReadAllText(IndexPath), JsonOptions) ?? new SnapshotIndex()
+            string text = Storage.ReadText(IndexName);
+            _index = text != null
+                ? JsonSerializer.Deserialize<SnapshotIndex>(text, JsonOptions) ?? new SnapshotIndex()
                 : new SnapshotIndex();
         }
         catch (Exception e)
@@ -166,8 +170,8 @@ internal static class SnapshotStore
 
     private static void SaveIndex()
     {
-        Directory.CreateDirectory(RootDir);
-        File.WriteAllText(IndexPath, JsonSerializer.Serialize(_index, JsonOptions));
+        if (!Storage.WriteText(IndexName, JsonSerializer.Serialize(_index, JsonOptions)))
+            MainFile.Logger.Warn("Could not write checkpoint index.");
     }
 
     private static void Prune(string runId)
@@ -176,15 +180,15 @@ internal static class SnapshotStore
         for (int i = 0; i < entries.Count - MaxSnapshotsPerRun; i++)
         {
             var stale = entries[i];
-            try { if (File.Exists(stale.File)) File.Delete(stale.File); } catch { /* ignore */ }
+            try { Storage.Delete(stale.File); } catch { /* ignore */ }
             _index.Entries.Remove(stale);
         }
     }
 
-    private static string Sanitize(string value)
+    /// <summary>Short, stable folder key for a run; avoids long or invalid path names.</summary>
+    private static string RunKey(string runId)
     {
-        foreach (char c in Path.GetInvalidFileNameChars())
-            value = value.Replace(c, '_');
-        return value;
+        byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(runId));
+        return "run_" + Convert.ToHexString(hash.AsSpan(0, 8)).ToLowerInvariant();
     }
 }
