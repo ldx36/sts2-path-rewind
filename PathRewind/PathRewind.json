@@ -1,12 +1,12 @@
 {
-  "id": "PathRewind",
-  "name": "Path Rewind / 路径回溯",
-  "author": "WorkBuddy",
-  "description": "Click an already visited map node to rewind the run to that point. Snapshots are saved automatically each time the map opens. / 点击地图上已走过的节点，回溯到该节点之后的状态；每次打开地图自动保存快照。",
-  "version": "1.0.1",
-  "min_game_version": "0.114.0",
-  "has_pck": false,
-  "has_dll": true,
-  "dependencies": [],
-  "affects_gameplay": true
+ "id": "PathRewind",
+ "name": "Path Rewind / 路径回溯",
+ "author": "九梦",
+ "description": "Click an already visited map node to rewind the run to that point. In co-op only the host can rewind, and other players do not need this mod: the host re-hosts the rewound run through the game's own continue-save lobby. Snapshots are kept in this mod's ModStorage folder. / 点击地图上已走过的节点，回溯到该节点之后的状态；多人时仅房主可触发，其他玩家无需安装本 Mod。",
+ "version": "1.2.0",
+ "min_game_version": "0.115.0",
+ "has_pck": false,
+ "has_dll": true,
+ "dependencies": [],
+ "affects_gameplay": false
 }

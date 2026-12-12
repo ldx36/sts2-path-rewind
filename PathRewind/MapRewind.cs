@@ -34,9 +34,9 @@ internal static class MapRewind
         try
         {
             RunManager runManager = RunManager.Instance;
-            if (runManager == null || !runManager.IsInProgress || runManager.IsGameOver ||
-                !runManager.IsSingleplayerOrFakeMultiplayer ||
-                runManager.NetService?.Type != NetGameType.Singleplayer)
+            // Snapshot only where a rewind can actually be started: singleplayer, or the co-op host.
+            // A co-op client never captures, so it never gets the rewind UI either.
+            if (RewindScopeHelper.Current(runManager) == RewindScope.None)
                 return;
 
             RunState state = runManager.DebugOnlyGetState();
@@ -102,9 +102,11 @@ internal static class MapRewind
             if (meta == null)
                 return false;
 
-            MainFile.Logger.Info($"Rewind requested -> act {meta.Act + 1}, floor {meta.Floor}, ({meta.Row},{meta.Col})");
+            bool coop = RewindScopeHelper.Current(RunManager.Instance) == RewindScope.CoopHost;
+            MainFile.Logger.Info(
+                $"Rewind requested -> act {meta.Act + 1}, floor {meta.Floor}, ({meta.Row},{meta.Col}){(coop ? " [co-op host]" : "")}");
             _pendingConfirmation = true;
-            ConfirmDialog.Ask(meta, () =>
+            ConfirmDialog.Ask(meta, coop, () =>
             {
                 _pendingConfirmation = false;
                 TaskHelper.RunSafely(Rewinder.RewindAsync(meta));

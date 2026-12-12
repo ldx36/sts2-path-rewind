@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using MegaCrit.Sts2.Core.Map;
-using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
@@ -42,7 +41,7 @@ internal static class SnapshotStore
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
     private static SnapshotIndex _index;
-    private static ModStorage Storage => ModStorage.For(MainFile.ModId);
+    private static ModFolder Storage => ModFolder.For(MainFile.ModId);
 
     public static void Initialize()
     {
