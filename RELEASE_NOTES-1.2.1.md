@@ -15,9 +15,19 @@
 
 ## 安装
 
-把 `PathRewind` 文件夹放到 `<Slay the Spire 2>/mods/PathRewind/`，或直接订阅创意工坊。
+**手动安装（下载 GitHub 成品包）**
+
+1. 下载本页面的成品 Mod 包 `PathRewind-1.2.1.zip`（每个版本只提供这一个玩家直接可用的成品包）。
+2. 打开游戏根目录下的 `mods` 文件夹（若不存在请手动新建）。
+3. 将下载的发布包解压至 `mods` 下的独立子文件夹中，例如 `mods\PathRewind\`（压缩包内已含 `PathRewind` 文件夹，解压后为 `mods\PathRewind\PathRewind.dll` 与 `mods\PathRewind\PathRewind.json`）。
+4. 启动游戏，在模组列表中确认 `PathRewind` 已显示并启用。
+
+也可以直接在 Steam 创意工坊订阅 **Path Rewind / 路径回溯**。
 
 ## English
 
 Fixes the rewind state bug: snapshots were taken when the map opened (after the room had finished), so a rewound run entered the room with the post-room player state. Snapshots are now captured at room entry — the same moment the game itself saves the run (`SaveManager.SaveRun(null, ...)` in `RunManager.EnterMapPointInternal`, node marked visited, room not yet created) — so rewinding to a node re-enters its room from the start with the pre-room HP, gold, deck, relics and RNG. Rewards are no longer granted twice. Snapshots from v1.2.0 and earlier are ignored (format 2). The confirmation dialog now follows the game's current language. Co-op rewind is host-only; clients do not need the mod.
+
+Manual install: download `PathRewind-1.2.1.zip`, open the game's `mods` folder (create it manually if it does not exist), extract the package into its own subfolder such as `mods\PathRewind\` (the zip already contains the `PathRewind` folder with `PathRewind.dll` and `PathRewind.json`), then launch the game and make sure `PathRewind` is listed and enabled in the mod list.
+
 Requires game v0.115.0 or newer.

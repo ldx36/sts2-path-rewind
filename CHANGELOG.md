@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.2.1
+- Release assets: each GitHub release now ships only one ready-to-use mod package, `PathRewind-<version>.zip` (contains `PathRewind/PathRewind.dll` + `PathRewind/PathRewind.json`). The `-src` and `-workshop` zips were removed, and the v1.2.1 assets uploaded on 2026-12-27 (which were wrapped in multipart form headers and therefore unreadable by standard unzip tools) were replaced with a valid archive.
+- Docs: manual install steps now say to download the ready-to-use package, extract it into its own subfolder under the game's `mods` folder (e.g. `mods\PathRewind\`), then confirm `PathRewind` is listed and enabled in the in-game mod list.
 - Fixed: after a rewind the room was entered in its *finished* state (player HP/gold/deck, RNG and map history already included that room) because snapshots were taken when the map opened, i.e. after the room had ended. Snapshots are now captured at room entry, mirroring the game's own save point (`SaveManager.SaveRun(null, ...)` inside `RunManager.EnterMapPointInternal`, after the node is marked visited and before its room is rolled/created), so a rewind re-enters the node's room from its beginning with the pre-room state.
 - Snapshot format bumped to 2: snapshots written by v1.2.0 and earlier (post-room state) are ignored instead of being restored.
 - The rewind confirmation dialog (title, body, buttons) now follows the current game language (Chinese for `zhs`/`zht`, English otherwise).

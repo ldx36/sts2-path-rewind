@@ -22,10 +22,12 @@
 订阅 Workshop 上的 **Path Rewind / 路径回溯**（[item 3853732031](https://steamcommunity.com/sharedfiles/filedetails/?id=3853732031)），在游戏内模组列表启用即可。
 
 ### 手动安装
-把 `PathRewind.dll` 和 `PathRewind.json` 放进游戏的 `mods/PathRewind/` 目录：
+1. 下载玩家直接可用的成品 Mod 包：到 [GitHub Releases](https://github.com/ldx36/sts2-path-rewind/releases/latest) 下载 `PathRewind-<版本>.zip`（每个版本只发布这一个成品包）。
+2. 打开游戏根目录下的 `mods` 文件夹（若不存在请手动新建）。
+3. 将下载的发布包解压至 `mods` 下的独立子文件夹中，例如 `mods\PathRewind\`（压缩包内已含 `PathRewind` 文件夹，直接解压到 `mods` 即得到 `mods\PathRewind\PathRewind.dll` 与 `mods\PathRewind\PathRewind.json`）。
+4. 启动游戏，在模组列表中确认 `PathRewind` 已显示并启用。
 
-- Windows: `C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\mods\PathRewind\`
-- Steam 库所在盘符同理：`<Steam库>\steamapps\common\Slay the Spire 2\mods\PathRewind\`
+游戏根目录示例：`C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2\`（Steam 库在其它盘时同理，即 `<Steam库>\steamapps\common\Slay the Spire 2\mods\`）。
 
 ## 使用方法
 
