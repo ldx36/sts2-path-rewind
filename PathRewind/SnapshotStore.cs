@@ -10,6 +10,14 @@ namespace PathRewind;
 /// <summary>One checkpoint. Keyed by (run, act, map row, map col).</summary>
 internal sealed class SnapshotMeta
 {
+    /// <summary>
+    /// 2 = captured when the node is entered (before the room runs). Snapshots written by older
+    /// versions were taken when the map opened, i.e. after the room had already finished, and are
+    /// ignored by <see cref="SnapshotStore.Find"/> so a stale one can never be restored.
+    /// </summary>
+    public const int CurrentFormat = 2;
+
+    public int Format { get; set; }
     public string RunId { get; set; }
     public int Act { get; set; }
     public int Row { get; set; }
@@ -97,6 +105,7 @@ internal static class SnapshotStore
 
                 if (existing != null)
                 {
+                    existing.Format = SnapshotMeta.CurrentFormat;
                     existing.SaveTime = run.SaveTime;
                     existing.Floor = state.ActFloor;
                     existing.PointType = state.CurrentMapPoint?.PointType.ToString() ?? "";
@@ -106,6 +115,7 @@ internal static class SnapshotStore
                 {
                     _index.Entries.Add(new SnapshotMeta
                     {
+                        Format = SnapshotMeta.CurrentFormat,
                         RunId = runId,
                         Act = state.CurrentActIndex,
                         Row = coord.row,
@@ -134,6 +144,7 @@ internal static class SnapshotStore
         {
             LoadIndex();
             return _index.Entries.FirstOrDefault(e =>
+                e.Format == SnapshotMeta.CurrentFormat &&
                 e.RunId == runId && e.Act == act && e.Row == row && e.Col == col && Storage.Exists(e.File));
         }
     }

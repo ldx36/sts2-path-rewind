@@ -1,14 +1,16 @@
 # Path Rewind / 路径回溯 for Slay the Spire 2
 
 
-《杀戮尖塔2》版的塔1「Path Rewind / 路径回溯」同类 mod：每次打开地图自动保存当前运行状态，点击地图上**已走过的节点**即可回溯到该节点之后的状态，重新选择路线。
+《杀戮尖塔2》版的塔1「Path Rewind / 路径回溯」同类 mod：每次进入一个地图节点时自动保存该节点快照，点击地图上**已走过的节点**即可回到刚进入该节点房间时的状态，重新打这个节点或重新选择路线。
 
 > **适配手机**：作者已验证电脑端与手机端均可运行（PC / mobile verified by the author）。
 
 ## 功能
 
-- 打开地图时自动为当前节点保存一份运行快照
-- 地图上的已走过节点变为可点击，点击后弹出确认框，确认即回溯
+- 每次进入地图节点（进入房间之前）自动为该节点保存一份运行快照
+- 地图上的已走过节点变为可点击，点击后弹出确认框，确认即回溯到**刚进入该节点房间时**的状态
+- 快照是「进房前」的状态：血量、金币、牌组、遗物与随机数都回到进房前，房间按原样从头开始，不会重复结算奖励
+- 确认框的语言跟随游戏当前语言（简体/繁体中文显示中文，其余语言显示英文）
 - 快照写入游戏官方 `ModStorage` 专用目录，不改动游戏原始存档，不使用全局文件系统
 - 每局最多保留 60 份快照，自动清理旧快照
 - 多人模式：仅房主可回溯；其他玩家无需安装本 Mod，用原版「加入游戏」即可继续
@@ -28,12 +30,14 @@
 ## 使用方法
 
 1. 启用 mod 并开始一局游戏。
-2. 每次打开地图，都会自动保存当前进度快照。
+2. 每进入一个地图节点，都会自动保存该节点的快照。
 3. 在地图上点击任意**已走过**的节点（有快照的节点会亮起可点）。
-4. 在确认框中点「确认」，即回溯到该节点之后的状态，重新选择路线。
+4. 在确认框中点「回溯」，即回到刚进入该节点房间时的状态，可重打该节点或重新选路。
 5. 取消则不会有任何变化。
 
 快照位置：游戏为本 mod 分配的官方 `ModStorage` 专用目录（不写入全局用户目录，也不会覆盖游戏原存档）。从 v1.0.1 起使用此位置；旧版写在 `%APPDATA%\SlayTheSpire2\PathRewind` 的快照不会自动迁移。
+
+> 从 v1.2.1 起快照是「进入节点时」的进房前状态。v1.2.0 及更早版本留下的快照是房间结束后的状态，v1.2.1 会忽略它们；重新进入节点后会写入新的快照。
 
 ## 兼容性
 
@@ -43,17 +47,19 @@
 
 ## 从源码构建
 
-需要 .NET 9 SDK，并让 `Sts2DataDir` 指向游戏数据目录（默认 `E:\steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64`，可在 `PathRewind.csproj` 中修改）：
+需要 .NET 9 SDK。`PathRewind.csproj` 默认从 `E:\steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64` 引用游戏程序集，可用 `-p:Sts2DataDir=<游戏 data 目录>` 或环境变量 `STS2_DATA_DIR` 覆盖：
 
 ```bash
-dotnet build -c Release
+dotnet build PathRewind/PathRewind.csproj -c Release
 ```
 
-产物为 `bin/Release/net9.0/PathRewind.dll`，与 `PathRewind.json` 一起放入游戏 `mods/PathRewind/` 即可。
+产物为 `PathRewind/bin/Release/net9.0/PathRewind.dll`，与 `PathRewind.json` 一起放入游戏 `mods/PathRewind/` 即可。
 
 ## 实现说明
 
-游戏会把已走过节点设为不可点击，因此本 mod 通过 Harmony 补丁改写 `NMapPoint.get_IsTravelable`，让有快照的已走过节点可点击，并在 `NMapPoint.OnRelease` 拦截点击；回溯时按游戏自身的存档恢复流程重建运行状态。快照通过官方 `MegaCrit.Sts2.Core.Modding.ModStorage` API 读写，符合 Workshop 规则第 5 条。
+- 游戏会把已走过节点设为不可点击，因此本 mod 通过 Harmony 补丁改写 `NMapPoint.get_IsTravelable`，让有快照的已走过节点可点击，并在 `NMapPoint.OnRelease` 拦截点击。
+- 快照时机：在 `SaveManager.SaveRun` 的前缀里捕获——当 `RunManager.EnterMapPointInternal` 以 `SaveRun(null, ...)` 保存「进入节点」这一刻（已写入已访问坐标、尚未生成房间）时，记录同一时刻的 `RunManager.ToSave(null)`。因此快照天然是「刚进入房间之前」的状态；回溯时走游戏原生读档路径（`RunState.FromSerializable` → `SetUpSavedSingleplayer` → `NGame.LoadRun`）重新进入该房间。
+- 快照通过官方 `MegaCrit.Sts2.Core.Modding.ModStorage` API 读写，符合 Workshop 规则第 5 条。
 
 ## License
 

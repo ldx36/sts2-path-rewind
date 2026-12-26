@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
@@ -15,7 +16,13 @@ namespace PathRewind;
 ///
 /// STS2 disables already-travelled nodes, so a plain OnSelected hook never fires.
 /// We therefore do three things:
-///   1. Capture a run snapshot every time the map opens.
+///   1. Capture a run snapshot every time the run enters a new map node. The game itself saves the
+///      run at that exact moment (<c>SaveManager.SaveRun(null, ...)</c> at the top of
+///      <c>EnterMapPointInternal</c>, before the room for the node is rolled and created), so the
+///      snapshot holds the same "just about to enter the room" state as the vanilla save: the map
+///      coordinate is already marked visited, but the room has not run yet (pre-room player state,
+///      pre-room RNG, no map history entry for the node). Rewinding to a node re-enters its room
+///      from the start instead of after it was finished.
 ///   2. Treat travelled nodes that have a checkpoint as "travelable" for input only
 ///      (get_IsTravelable prefix), which makes the game enable the button.
 ///   3. Intercept OnRelease (the real click handler) and offer a rewind instead of travel.
@@ -29,7 +36,12 @@ internal static class MapRewind
     private static string _runId;
     private static int _act;
 
-    internal static void CaptureSnapshot()
+    /// <summary>
+    /// Snapshot for the node that is about to be entered. Called from the game's own room-entry save
+    /// (<see cref="RoomEntrySavePatch"/>), i.e. after the map coordinate was added to the visited
+    /// list and before the room is created.
+    /// </summary>
+    internal static void CaptureRoomEntrySnapshot()
     {
         try
         {
@@ -44,7 +56,7 @@ internal static class MapRewind
                 return;
 
             SerializableRun save = runManager.ToSave(null);
-            if (save == null)
+            if (save == null || save.PreFinishedRoom != null)
                 return;
 
             _runId = SnapshotStore.GetRunId(save);
@@ -54,6 +66,36 @@ internal static class MapRewind
         catch (Exception e)
         {
             MainFile.Logger.Error($"Capture failed: {e.Message}\n{e.StackTrace}");
+        }
+    }
+
+    /// <summary>
+    /// Only re-reads the run identity when the map opens, so checkpoints recorded for this run stay
+    /// clickable after continuing a run. Snapshots themselves are never taken here: a map opens
+    /// after the room has finished, which is exactly the state a rewind must not restore.
+    /// </summary>
+    internal static void OnMapOpened()
+    {
+        try
+        {
+            RunManager runManager = RunManager.Instance;
+            if (RewindScopeHelper.Current(runManager) == RewindScope.None)
+                return;
+
+            RunState state = runManager.DebugOnlyGetState();
+            if (state == null || !state.CurrentMapCoord.HasValue)
+                return;
+
+            SerializableRun save = runManager.ToSave(null);
+            if (save == null)
+                return;
+
+            _runId = SnapshotStore.GetRunId(save);
+            _act = state.CurrentActIndex;
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Error($"Map open refresh failed: {e.Message}\n{e.StackTrace}");
         }
     }
 
@@ -171,12 +213,30 @@ internal static class MapPointReleasePatch
     }
 }
 
+/// <summary>
+/// The game's own "entering a map node" save. <c>RunManager.EnterMapPointInternal</c> calls
+/// <c>SaveManager.SaveRun(null, true)</c> right after the destination coordinate became the current
+/// (and visited) map coordinate and before it rolls/creates the room for that node. Saves taken
+/// with a non-null <c>preFinishedRoom</c> come from inside a room that already ran (event state
+/// changed, combat ended) and are not room-entry saves, so they are ignored.
+/// </summary>
+[HarmonyPatch(typeof(SaveManager), "SaveRun")]
+internal static class RoomEntrySavePatch
+{
+    [HarmonyPrefix]
+    private static void Prefix(AbstractRoom preFinishedRoom)
+    {
+        if (preFinishedRoom == null)
+            MapRewind.CaptureRoomEntrySnapshot();
+    }
+}
+
 [HarmonyPatch(typeof(NMapScreen), "Open")]
 internal static class MapOpenedPatch
 {
     [HarmonyPostfix]
     private static void Postfix()
     {
-        MapRewind.CaptureSnapshot();
+        MapRewind.OnMapOpened();
     }
 }

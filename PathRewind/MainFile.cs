@@ -6,9 +6,9 @@ namespace PathRewind;
 
 /// <summary>
 /// Entry point for the Path Rewind mod.
-/// Mirrors Slay the Spire 1's "Path Rewind / 路径回溯": every time you open the
-/// map a snapshot of the current run is stored, and clicking an already visited
-/// map node rewinds the run back to that point so you can pick another route.
+/// Mirrors Slay the Spire 1's "Path Rewind / 路径回溯": every time the run enters a map node a
+/// snapshot of the run is stored, and clicking an already visited map node rewinds the run back
+/// to the moment that node was entered so you can replay it or pick another route.
 /// </summary>
 [ModInitializer(nameof(Initialize))]
 public sealed class MainFile
@@ -19,7 +19,7 @@ public sealed class MainFile
 
     public static void Initialize()
     {
-        Logger.Info("Path Rewind initializing (STS2 v0.114.0).");
+        Logger.Info("Path Rewind initializing.");
 
         Harmony harmony = new(ModId);
         harmony.PatchAll();
