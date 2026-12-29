@@ -67,6 +67,14 @@ internal static class Rewinder
                     await RewindSingleplayerAsync(meta, save);
                     break;
                 case RewindScope.CoopHost:
+                    if (meta.IsExit)
+                    {
+                        // An "exit" checkpoint carries a MapRoom as its restored room. That is a
+                        // mod-side extension; unmodded clients would fail to rebuild it, so the
+                        // exit state is only offered in singleplayer.
+                        MainFile.Logger.Warn("Exit-room rewinds are singleplayer-only; co-op uses enter-room checkpoints.");
+                        break;
+                    }
                     await RewindCoopAsync(meta, save);
                     break;
                 default:

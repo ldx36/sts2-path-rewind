@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+- Fixed: after quitting the game completely and continuing the run later, visited nodes were not clickable the first time the map opened; the map had to be reopened or the run saved and re-continued. The run identity is now resolved lazily from the current `RunState` the first time any node is evaluated (the game's own travelability pass inside `NMapScreen.Open` runs before any map-open hook, so the previously cached id was still empty on a cold start), and node visuals are refreshed once after the map opens.
+- New: two checkpoints per node — **enter room** (state right before the room starts, as in v1.2.1) and **exit room** (state right after the room is left: rewards settled, map open at that node, a new route can be picked). The exit checkpoint is recorded as `RunManager.ToSave(new MapRoom())` when the map opens on its own after a room (never from the top-bar map while inside a room); a prefix on `AbstractRoom.FromSerializable` restores it to a `MapRoom`, so the native load path puts the player back on the map at that node instead of re-rolling the room.
+- Changed: the confirmation dialog now has three buttons — **Cancel / Exit room / Enter room** (中文：取消 / 出房 / 进房). A state without a checkpoint is shown disabled with a tooltip; the current node can be rewound to "enter room" to replay the room that was just finished; "exit room" is not offered on the current node (already in that state) nor in co-op.
+- Co-op: only the enter-room checkpoint can be rewound to (the exit checkpoint carries a mod-side `MapRoom`, which unmodded clients cannot rebuild); clients still need no mod installed.
+- Snapshots: limit raised to 120 per run (two per node, 60 nodes); exit checkpoints are stored as `..._exit.json` next to the existing entry files, and v1.2.1 entry checkpoints remain valid (old index entries without a `Kind` field count as enter-room).
+- Snapshot file names, storage location and JSON index are unchanged; same `min_game_version` 0.115.0.
+
 ## 1.2.1
 - Release assets: each GitHub release now ships only one ready-to-use mod package, `PathRewind-<version>.zip` (contains `PathRewind/PathRewind.dll` + `PathRewind/PathRewind.json`). The `-src` and `-workshop` zips were removed, and the v1.2.1 assets uploaded on 2026-12-27 (which were wrapped in multipart form headers and therefore unreadable by standard unzip tools) were replaced with a valid archive.
 - Docs: manual install steps now say to download the ready-to-use package, extract it into its own subfolder under the game's `mods` folder (e.g. `mods\PathRewind\`), then confirm `PathRewind` is listed and enabled in the in-game mod list.

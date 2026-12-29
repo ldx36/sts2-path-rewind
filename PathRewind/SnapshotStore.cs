@@ -1,23 +1,44 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 
 namespace PathRewind;
 
-/// <summary>One checkpoint. Keyed by (run, act, map row, map col).</summary>
+/// <summary>Which moment of a node's room a checkpoint restores.</summary>
+internal enum SnapshotKind
+{
+    /// <summary>Right before the room runs: the node is visited, the room has not started yet.</summary>
+    Entry,
+    /// <summary>Right after the room was left: rewards claimed, back on the map at this node.</summary>
+    Exit,
+}
+
+/// <summary>One checkpoint. Keyed by (run, act, map row, map col, kind).</summary>
 internal sealed class SnapshotMeta
 {
     /// <summary>
-    /// 2 = captured when the node is entered (before the room runs). Snapshots written by older
-    /// versions were taken when the map opened, i.e. after the room had already finished, and are
-    /// ignored by <see cref="SnapshotStore.Find"/> so a stale one can never be restored.
+    /// 2 = "room entry" snapshots written since v1.2.1 (captured when the node is entered, before the
+    /// room runs). Snapshots written by older versions were taken when the map opened - after the
+    /// room had already finished - and were restored as if they were entry states, so format &lt; 2
+    /// is ignored by <see cref="SnapshotStore.Find"/> and a stale one can never be restored.
     /// </summary>
     public const int CurrentFormat = 2;
 
+    public const string EntryKind = "entry";
+    public const string ExitKind = "exit";
+
     public int Format { get; set; }
+
+    /// <summary>
+    /// <see cref="EntryKind"/> or <see cref="ExitKind"/>. Missing in entries written by v1.2.1 and
+    /// earlier; those are entry checkpoints.
+    /// </summary>
+    public string Kind { get; set; }
+
     public string RunId { get; set; }
     public int Act { get; set; }
     public int Row { get; set; }
@@ -25,8 +46,12 @@ internal sealed class SnapshotMeta
     public int Floor { get; set; }
     public string PointType { get; set; }
     public long SaveTime { get; set; }
+
     /// <summary>Relative name inside ModStorage, not a filesystem path.</summary>
     public string File { get; set; }
+
+    [JsonIgnore]
+    public bool IsExit => string.Equals(Kind, ExitKind, StringComparison.Ordinal);
 }
 
 internal sealed class SnapshotIndex
@@ -41,7 +66,8 @@ internal sealed class SnapshotIndex
 /// </summary>
 internal static class SnapshotStore
 {
-    private const int MaxSnapshotsPerRun = 60;
+    /// <summary>Two checkpoints (entry + exit) per node, 60 nodes kept per run.</summary>
+    private const int MaxSnapshotsPerRun = 120;
     private const string IndexName = "index.json";
     private const string CheckpointsFolder = "checkpoints";
 
@@ -77,13 +103,14 @@ internal static class SnapshotStore
     }
 
     /// <summary>Save a checkpoint for the current map coordinate.</summary>
-    public static void Capture(SerializableRun run, RunState state)
+    public static void Capture(SerializableRun run, RunState state, SnapshotKind kind)
     {
         if (!state.CurrentMapCoord.HasValue)
             return;
 
         MapCoord coord = state.CurrentMapCoord.Value;
         string runId = GetRunId(run);
+        string kindKey = KindKey(kind);
 
         lock (Gate)
         {
@@ -92,7 +119,9 @@ internal static class SnapshotStore
                 LoadIndex();
 
                 string runKey = RunKey(runId);
-                string name = $"{CheckpointsFolder}/{runKey}/a{state.CurrentActIndex}_r{coord.row}_c{coord.col}.json";
+                // Entry checkpoints keep the original file name so snapshots written by v1.2.1 stay valid.
+                string suffix = kind == SnapshotKind.Exit ? "_exit" : "";
+                string name = $"{CheckpointsFolder}/{runKey}/a{state.CurrentActIndex}_r{coord.row}_c{coord.col}{suffix}.json";
                 if (!Storage.WriteText(name, SaveManager.ToJson(run)))
                 {
                     MainFile.Logger.Error($"Failed to write checkpoint: {name}");
@@ -101,11 +130,12 @@ internal static class SnapshotStore
 
                 SnapshotMeta existing = _index.Entries.FirstOrDefault(e =>
                     e.RunId == runId && e.Act == state.CurrentActIndex &&
-                    e.Row == coord.row && e.Col == coord.col);
+                    e.Row == coord.row && e.Col == coord.col && KindOf(e) == kindKey);
 
                 if (existing != null)
                 {
                     existing.Format = SnapshotMeta.CurrentFormat;
+                    existing.Kind = kindKey;
                     existing.SaveTime = run.SaveTime;
                     existing.Floor = state.ActFloor;
                     existing.PointType = state.CurrentMapPoint?.PointType.ToString() ?? "";
@@ -116,6 +146,7 @@ internal static class SnapshotStore
                     _index.Entries.Add(new SnapshotMeta
                     {
                         Format = SnapshotMeta.CurrentFormat,
+                        Kind = kindKey,
                         RunId = runId,
                         Act = state.CurrentActIndex,
                         Row = coord.row,
@@ -129,7 +160,8 @@ internal static class SnapshotStore
 
                 Prune(runId);
                 SaveIndex();
-                MainFile.Logger.Info($"Checkpoint saved: act {state.CurrentActIndex}, floor {state.ActFloor}, ({coord.row},{coord.col})");
+                MainFile.Logger.Info(
+                    $"Checkpoint saved ({kindKey}): act {state.CurrentActIndex}, floor {state.ActFloor}, ({coord.row},{coord.col})");
             }
             catch (Exception e)
             {
@@ -138,13 +170,14 @@ internal static class SnapshotStore
         }
     }
 
-    public static SnapshotMeta Find(string runId, int act, int row, int col)
+    public static SnapshotMeta Find(string runId, int act, int row, int col, SnapshotKind kind)
     {
+        string kindKey = KindKey(kind);
         lock (Gate)
         {
             LoadIndex();
             return _index.Entries.FirstOrDefault(e =>
-                e.Format == SnapshotMeta.CurrentFormat &&
+                e.Format == SnapshotMeta.CurrentFormat && KindOf(e) == kindKey &&
                 e.RunId == runId && e.Act == act && e.Row == row && e.Col == col && Storage.Exists(e.File));
         }
     }
@@ -156,6 +189,13 @@ internal static class SnapshotStore
             return meta != null ? Storage.ReadText(meta.File) : null;
         }
     }
+
+    private static string KindKey(SnapshotKind kind) =>
+        kind == SnapshotKind.Exit ? SnapshotMeta.ExitKind : SnapshotMeta.EntryKind;
+
+    /// <summary>Legacy entries have no Kind field and are entry checkpoints.</summary>
+    private static string KindOf(SnapshotMeta meta) =>
+        meta.IsExit ? SnapshotMeta.ExitKind : SnapshotMeta.EntryKind;
 
     private static void LoadIndex()
     {
