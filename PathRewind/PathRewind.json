@@ -2,7 +2,7 @@
  "id": "PathRewind",
  "name": "Path Rewind / 路径回溯",
  "author": "九梦",
- "description": "Click an already visited map node to rewind either to the moment its room was entered (the room starts over from the beginning) or to the moment the room was left (rewards keep, pick a new route; singleplayer only). In co-op only the host can rewind and only to the enter-room state; other players do not need this mod. Snapshots are kept in this mod's ModStorage folder. / 点击地图上已走过的节点，可回到刚进入该节点房间时的状态（房间从头开始），或回到离开该节点房间之后的状态（奖励已结算，可重新选路；仅单人）。多人时仅房主可触发且只能回到进房状态，其他玩家无需安装本 Mod。",
+ "description": "Click an already visited map node to rewind either to the moment its room was entered (the room starts over from the beginning) or to the moment the room was cleared but its rewards/cards were not picked yet (the room's reward screen opens again). Both work in singleplayer and co-op (host only; other players do not need this mod). Snapshots are kept in this mod's ModStorage folder. / 点击地图上已走过的节点，可回到刚进入该节点房间时的状态（房间从头开始），或回到该节点房间已经打完、但奖励（卡牌等）还没选的状态（重新回到房间的奖励界面）。单人与多人（仅房主，其他玩家无需安装）均可用。",
  "version": "1.3.0",
  "min_game_version": "0.115.0",
  "has_pck": false,

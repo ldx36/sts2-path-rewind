@@ -5,9 +5,10 @@ using MegaCrit.Sts2.Core.Nodes;
 namespace PathRewind;
 
 /// <summary>
-/// In-game dialog for picking what to restore: cancel, the state after leaving the room
-/// ("exit room") or the state the room was entered with ("enter room"). A state that has no
-/// checkpoint (or cannot be restored in the current mode) is shown disabled.
+/// In-game dialog for picking what to restore, with the buttons laid out left to right as
+/// Cancel / Exit room / Enter room. "Enter room" is the state right when the room was entered
+/// (the room plays from the start); "Exit room" is the room's own end-of-room state (battle won,
+/// rewards/cards not chosen yet - the reward screen). A state that has no checkpoint is disabled.
 /// </summary>
 internal static class ConfirmDialog
 {
@@ -38,15 +39,14 @@ internal static class ConfirmDialog
             title = "路径回溯";
             text = $"选择要回溯到的状态：\n\n第 {meta.Act + 1} 幕 · 第 {meta.Floor} 层 · {meta.PointType}\n\n" +
                    "进房：回到刚进入这个房间时的状态，房间从头开始，奖励重新结算。\n" +
-                   "出房：回到离开这个房间之后的状态，奖励已结算，可以直接重新选路。";
+                   "出房：回到这个房间已经打完、奖励（卡牌等）还没选的状态，重新回到房间结束时的奖励界面。";
             if (coop)
             {
                 // The co-op rewind is carried out by re-hosting the checkpoint through the game's own
                 // co-op load lobby, so say plainly what the other players will experience.
                 text +=
                     "\n\n多人模式：将结束当前联机，并以该快照重开。\n" +
-                    "其他玩家会回到主菜单，重新加入你即可继续；他们不需要安装本 Mod。\n" +
-                    "多人模式只能回溯到进房状态。";
+                    "其他玩家会回到主菜单，重新加入你即可继续；他们不需要安装本 Mod。";
             }
             enterText = "进房";
             exitText = "出房";
@@ -57,14 +57,13 @@ internal static class ConfirmDialog
         {
             title = "Path Rewind";
             text = $"Choose the state to rewind to:\n\nAct {meta.Act + 1} · Floor {meta.Floor} · {meta.PointType}\n\n" +
-                   "Enter room: the state right when this room was entered - the room starts over from the beginning.\n" +
-                   "Exit room: the state right after leaving this room - rewards are kept and a new route can be picked.";
+                   "Enter room: the state right when this room was entered - the room starts over from the beginning and rewards are rolled again.\n" +
+                   "Exit room: the state after this room was cleared but before its rewards (cards, etc.) were picked - the room's reward screen opens again.";
             if (coop)
             {
                 text +=
                     "\n\nCo-op: the current session ends and the run restarts from this checkpoint.\n" +
-                    "Other players return to the main menu and can rejoin you; they do not need this mod.\n" +
-                    "In co-op only the enter-room state can be rewound to.";
+                    "Other players return to the main menu and can rejoin you; they do not need this mod.";
             }
             enterText = "Enter room";
             exitText = "Exit room";
@@ -80,17 +79,24 @@ internal static class ConfirmDialog
             CancelButtonText = cancelText,
         };
 
-        // "cancel" (left), "exit room" (middle), "enter room" (OK, right).
+        Button enterButton = dialog.GetOkButton();
+        Button cancelButton = dialog.GetCancelButton() ?? FindButtonByText(dialog, cancelText);
         Button exitButton = dialog.AddButton(exitText, false, ExitAction);
+
+        // Godot puts the built-in buttons and the added one in its own order (the added button came
+        // before OK, with Cancel last). The requested order, left to right, is:
+        //   Cancel / Exit room / Enter room.
+        ReorderButtons(cancelButton, exitButton, enterButton);
+
         exitButton.Disabled = !canExit;
         exitButton.TooltipText = canExit ? "" : unavailableTip;
-
-        Button enterButton = dialog.GetOkButton();
         if (enterButton != null)
         {
             enterButton.Disabled = !canEnter;
             enterButton.TooltipText = canEnter ? "" : unavailableTip;
         }
+
+        MainFile.Logger.Info("Rewind dialog buttons: " + DescribeButtons(exitButton));
 
         bool handled = false;
 
@@ -145,6 +151,78 @@ internal static class ConfirmDialog
 
         parent.AddChild(dialog);
         dialog.PopupCentered();
+    }
+
+    /// <summary>
+    /// Puts the given buttons first in their shared button row, in the given order. Godot's dialog
+    /// keeps the buttons in one HBoxContainer; moving children is the only way to control the
+    /// order because the C++ side owns the layout.
+    /// </summary>
+    private static void ReorderButtons(params Button[] order)
+    {
+        try
+        {
+            Node row = null;
+            foreach (Button button in order)
+            {
+                if (button == null)
+                    return;
+                Node parent = button.GetParent();
+                if (parent == null)
+                    return;
+                if (row == null)
+                    row = parent;
+                else if (!ReferenceEquals(row, parent))
+                    return; // Layout differs from what we expect; leave it alone.
+            }
+            if (row == null)
+                return;
+
+            for (int i = 0; i < order.Length; i++)
+                row.MoveChild(order[i], i);
+        }
+        catch (Exception e)
+        {
+            MainFile.Logger.Warn($"Could not reorder dialog buttons: {e.Message}");
+        }
+    }
+
+    private static Button FindButtonByText(Node root, string text)
+    {
+        try
+        {
+            foreach (Node node in root.FindChildren("*", "Button", true, false))
+            {
+                if (node is Button button && button.Text == text)
+                    return button;
+            }
+        }
+        catch
+        {
+            // ignore, the button stays where Godot put it
+        }
+        return null;
+    }
+
+    private static string DescribeButtons(Button anyButton)
+    {
+        try
+        {
+            Node row = anyButton?.GetParent();
+            if (row == null)
+                return "(no button row)";
+            var parts = new List<string>();
+            foreach (Node child in row.GetChildren())
+            {
+                if (child is Button button)
+                    parts.Add($"[{(button.Disabled ? "disabled" : "enabled")}] {button.Text}");
+            }
+            return string.Join(" | ", parts);
+        }
+        catch
+        {
+            return "(unavailable)";
+        }
     }
 
     /// <summary>True when the game is currently set to a Chinese language (Simplified or Traditional).</summary>

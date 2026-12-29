@@ -13,7 +13,11 @@ internal enum SnapshotKind
 {
     /// <summary>Right before the room runs: the node is visited, the room has not started yet.</summary>
     Entry,
-    /// <summary>Right after the room was left: rewards claimed, back on the map at this node.</summary>
+    /// <summary>
+    /// Right at the room's own end-of-room save: a battle has been won and the reward screen is
+    /// shown (rewards/cards not picked yet), or an event reached one of its saved states. This is
+    /// the game's stock "pre-finished room" save, so it restores in singleplayer and co-op.
+    /// </summary>
     Exit,
 }
 
@@ -21,12 +25,18 @@ internal enum SnapshotKind
 internal sealed class SnapshotMeta
 {
     /// <summary>
-    /// 2 = "room entry" snapshots written since v1.2.1 (captured when the node is entered, before the
-    /// room runs). Snapshots written by older versions were taken when the map opened - after the
-    /// room had already finished - and were restored as if they were entry states, so format &lt; 2
-    /// is ignored by <see cref="SnapshotStore.Find"/> and a stale one can never be restored.
+    /// Format written for new checkpoints. Formats accepted when reading:
+    ///  - entry checkpoints: 2 or newer. Format 2 = written since v1.2.1 when the node is entered
+    ///    (v1.2.1 entries have no Kind field and count as entry checkpoints). Formats &lt; 2 were
+    ///    taken when the map opened (after the room had finished) and are ignored.
+    ///  - exit checkpoints: 3 or newer. Format 3 = v1.3.0+: the game's own pre-finished-room save
+    ///    (combat reward screen / event state), restorable in singleplayer and co-op. Exit entries
+    ///    with format 2 came from an unreleased test build that stored a mod-only map room and are
+    ///    ignored.
     /// </summary>
-    public const int CurrentFormat = 2;
+    public const int CurrentFormat = 3;
+    public const int EntryFormat = 2;
+    public const int ExitFormat = 3;
 
     public const string EntryKind = "entry";
     public const string ExitKind = "exit";
@@ -173,11 +183,12 @@ internal static class SnapshotStore
     public static SnapshotMeta Find(string runId, int act, int row, int col, SnapshotKind kind)
     {
         string kindKey = KindKey(kind);
+        int minFormat = kind == SnapshotKind.Exit ? SnapshotMeta.ExitFormat : SnapshotMeta.EntryFormat;
         lock (Gate)
         {
             LoadIndex();
             return _index.Entries.FirstOrDefault(e =>
-                e.Format == SnapshotMeta.CurrentFormat && KindOf(e) == kindKey &&
+                e.Format >= minFormat && KindOf(e) == kindKey &&
                 e.RunId == runId && e.Act == act && e.Row == row && e.Col == col && Storage.Exists(e.File));
         }
     }

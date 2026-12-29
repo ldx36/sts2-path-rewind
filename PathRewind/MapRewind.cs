@@ -19,14 +19,13 @@ namespace PathRewind;
 ///
 /// STS2 disables already-travelled nodes, so a plain OnSelected hook never fires.
 /// We therefore do three things:
-///   1. Capture two checkpoints per node:
-///      - "entry" when the node is entered: the game itself saves the run at that exact moment
-///        (<c>SaveManager.SaveRun(null, ...)</c> at the top of <c>EnterMapPointInternal</c>, before
-///        the room for the node is rolled and created), so the snapshot holds the pre-room state.
-///      - "exit" when the room has been left and the map opens (only the map shown after a room,
-///        not the map opened from the top bar while standing in a room). That snapshot is the
-///        post-room state and marks a <see cref="MapRoom"/> as its restored room, so loading it
-///        puts the player back on the map at that node instead of re-creating the room.
+///   1. Capture two checkpoints per node, both from the game's own saves:
+///      - "entry": right before the room runs (<c>SaveManager.SaveRun(null, ...)</c> at the top of
+///        <c>RunManager.EnterMapPointInternal</c>: the node is visited, the room is not created yet).
+///      - "exit": the room's own "pre-finished" save (<c>SaveManager.SaveRun(preFinishedRoom, ...)</c>
+///        when a battle is won - reward screen, rewards/cards not chosen yet - and when an event
+///        changes state). That is the game's vanilla save shape (a finished combat/event room), so
+///        the stock load path restores it and it works for unmodded co-op clients too.
 ///   2. Treat travelled nodes that have a checkpoint as "travelable" for input only
 ///      (get_IsTravelable prefix), which makes the game enable the button.
 ///   3. Intercept OnRelease (the real click handler) and offer a rewind instead of travel.
@@ -122,30 +121,28 @@ internal static class MapRewind
     }
 
     /// <summary>
-    /// "Exit" checkpoint for the node whose room was just left. Called when the map opens on its
-    /// own after a room (never from the top-bar map button opened while still inside a room).
-    /// The saved run carries a serialized <see cref="MapRoom"/> so that loading it enters the map
-    /// at this node instead of rolling the node's room again.
+    /// "Exit" checkpoint for the node whose room reached its own end-of-room save: right after a
+    /// battle is won (reward screen, rewards/cards not chosen yet) or when an event changes state.
+    /// The run is saved exactly as the game itself saves it (<c>ToSave(preFinishedRoom)</c>), so the
+    /// vanilla load path re-opens that finished room - in singleplayer and in co-op alike, because
+    /// it carries a stock combat/event room instead of a mod-only one.
     /// </summary>
-    internal static void CaptureRoomExitSnapshot()
+    internal static void CaptureRoomExitSnapshot(AbstractRoom preFinishedRoom)
     {
         try
         {
             RunManager runManager = RunManager.Instance;
             if (RewindScopeHelper.Current(runManager) == RewindScope.None)
                 return;
+            if (preFinishedRoom == null)
+                return;
 
             RunState state = runManager.DebugOnlyGetState();
             if (state == null || !state.CurrentMapCoord.HasValue || state.CurrentMapPoint == null)
                 return;
 
-            // The room of this node is registered in the map history as soon as it is created; a
-            // fresh act (no history yet) and the map opened from the top bar are skipped here.
-            if (state.GetHistoryEntryFor(state.MapLocation) == null)
-                return;
-
-            SerializableRun save = runManager.ToSave(new MapRoom());
-            if (save == null)
+            SerializableRun save = runManager.ToSave(preFinishedRoom);
+            if (save == null || save.PreFinishedRoom == null)
                 return;
 
             _contextState = state;
@@ -159,18 +156,15 @@ internal static class MapRewind
     }
 
     /// <summary>
-    /// Called after the map screen opened. The map after a room marks the end of that room's
-    /// "exit" state; the top-bar map does not. Also refreshes the cached run id and the point
-    /// visuals so clickable nodes never depend on the order in which the game evaluated them.
+    /// Called after the map screen opened. Refreshes the cached run id and the point visuals so
+    /// clickable nodes never depend on the order in which the game evaluated them (the
+    /// travelability pass inside Open runs before this hook, so a cold start has to redo it).
     /// </summary>
     internal static void OnMapOpened(NMapScreen screen, bool isOpenedFromTopBar)
     {
         try
         {
-            if (!isOpenedFromTopBar)
-                CaptureRoomExitSnapshot();
-            else
-                _ = TryGetContext(out _, out _);
+            _ = TryGetContext(out _, out _);
 
             // Re-evaluate Enable/Disable now that the run context is known (the travelability pass
             // inside Open() may have run before the context could be resolved on a cold start).
@@ -207,8 +201,7 @@ internal static class MapRewind
                 return false;
 
             MapCoord target = GetCoord(node.Point);
-            MapCoord current = state.CurrentMapCoord.Value;
-            return HasAnySnapshot(runId, state.CurrentActIndex, target, current);
+            return HasAnySnapshot(runId, state.CurrentActIndex, target);
         }
         catch (Exception e)
         {
@@ -217,22 +210,13 @@ internal static class MapRewind
         }
     }
 
-    private static bool HasAnySnapshot(string runId, int act, MapCoord target, MapCoord current)
+    private static bool HasAnySnapshot(string runId, int act, MapCoord target)
     {
-        // Re-entering the room from its start works for every visited node, including the node the
-        // player is standing on right now (that is how a just-finished room is played again).
         if (SnapshotStore.Find(runId, act, target.row, target.col, SnapshotKind.Entry) != null)
             return true;
 
-        bool atCurrent = target.row == current.row && target.col == current.col;
-        if (atCurrent)
-            return false; // the current node is already in its exit state
-
-        // Co-op rewinds hand the snapshot to unmodded clients through the stock load lobby, which
-        // only understands vanilla room types; the map-room "exit" checkpoint is singleplayer only.
-        if (RewindScopeHelper.Current(RunManager.Instance) != RewindScope.Singleplayer)
-            return false;
-
+        // The exit checkpoint is the game's own pre-finished-room save, which unmodded clients
+        // understand as well, so it is offered in singleplayer and co-op alike (current node too).
         return SnapshotStore.Find(runId, act, target.row, target.col, SnapshotKind.Exit) != null;
     }
 
@@ -254,16 +238,14 @@ internal static class MapRewind
                 return;
 
             MapCoord target = GetCoord(node.Point);
-            MapCoord current = state.CurrentMapCoord.Value;
             int act = state.CurrentActIndex;
 
             SnapshotMeta entry = SnapshotStore.Find(runId, act, target.row, target.col, SnapshotKind.Entry);
             SnapshotMeta exit = SnapshotStore.Find(runId, act, target.row, target.col, SnapshotKind.Exit);
 
             bool coop = RewindScopeHelper.Current(RunManager.Instance) == RewindScope.CoopHost;
-            bool atCurrent = target.row == current.row && target.col == current.col;
             bool canEnter = entry != null;
-            bool canExit = exit != null && !atCurrent && !coop;
+            bool canExit = exit != null;
             if (!canEnter && !canExit)
             {
                 SafeRefresh(node);
@@ -369,11 +351,12 @@ internal static class MapPointReleasePatch
 }
 
 /// <summary>
-/// The game's own "entering a map node" save. <c>RunManager.EnterMapPointInternal</c> calls
-/// <c>SaveManager.SaveRun(null, true)</c> right after the destination coordinate became the current
-/// (and visited) map coordinate and before it rolls/creates the room for that node. Saves taken
-/// with a non-null <c>preFinishedRoom</c> come from inside a room that already ran (event state
-/// changed, combat ended) and are not room-entry saves, so they are ignored.
+/// Hooks the game's two run-save shapes:
+///  - <c>SaveRun(null, ...)</c>: the room-entry save at the top of <c>EnterMapPointInternal</c>
+///    (node visited, room not rolled yet) -> "enter room" checkpoint.
+///  - <c>SaveRun(preFinishedRoom, ...)</c>: the room's own end-of-room save, written when a combat
+///    is won (<c>EndCombatInternal</c> marks the room pre-finished and saves before the reward
+///    screen) and when an event changes state -> "exit room" checkpoint.
 /// </summary>
 [HarmonyPatch(typeof(SaveManager), "SaveRun")]
 internal static class RoomEntrySavePatch
@@ -383,6 +366,8 @@ internal static class RoomEntrySavePatch
     {
         if (preFinishedRoom == null)
             MapRewind.CaptureRoomEntrySnapshot();
+        else
+            MapRewind.CaptureRoomExitSnapshot(preFinishedRoom);
     }
 }
 
@@ -393,25 +378,5 @@ internal static class MapOpenedPatch
     private static void Postfix(NMapScreen __instance, bool isOpenedFromTopBar)
     {
         MapRewind.OnMapOpened(__instance, isOpenedFromTopBar);
-    }
-}
-
-/// <summary>
-/// Lets a save carry a <see cref="MapRoom"/> as its restored room. The "exit" checkpoint uses
-/// this so loading it enters the map at that node (<c>NGame.LoadRun</c> ->
-/// <c>RunManager.LoadIntoLatestMapCoord</c> -> <c>EnterMapPointInternal</c>); vanilla only ever
-/// saves combat and event rooms there and throws on anything else.
-/// </summary>
-[HarmonyPatch(typeof(AbstractRoom), nameof(AbstractRoom.FromSerializable))]
-internal static class RoomFromSerializablePatch
-{
-    [HarmonyPrefix]
-    private static bool Prefix(SerializableRoom serializableRoom, ref AbstractRoom __result)
-    {
-        if (serializableRoom == null || serializableRoom.RoomType != RoomType.Map)
-            return true;
-
-        __result = new MapRoom();
-        return false;
     }
 }
