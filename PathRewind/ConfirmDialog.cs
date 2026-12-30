@@ -146,20 +146,22 @@ internal static class ConfirmDialog
 
         parent.AddChild(dialog);
 
-        // Godot puts the buttons in its own order (the added one came before OK, Cancel last) and,
-        // once a third button is present, only gives them their text width so they bunch up on the
-        // left. Lay them out explicitly: Cancel / Exit room / Enter room, wide and evenly split.
+        // Godot puts the buttons in its own order (the added one came before OK, Cancel last), so
+        // the row is reordered to Cancel / Exit room / Enter room. Layout itself stays exactly as
+        // the two-button dialog had it: every button keeps its natural width and gets an equal
+        // share of the row (expand + shrink-center), spread across the full dialog width.
         LayoutButtons(cancelButton, exitButton, enterButton);
 
         dialog.PopupCentered();
 
-        // Log the final geometry once the dialog has been sized, to confirm the even split.
+        // Log the final geometry once the dialog has been sized, to confirm the spread.
         Callable.From(() => LogButtonGeometry(cancelButton, exitButton, enterButton)).CallDeferred();
     }
 
     /// <summary>
-    /// Orders the given buttons left to right in their shared row and stretches all of them to an
-    /// equal share of the row's full width.
+    /// Orders the given buttons left to right in their shared row and gives each an equal share of
+    /// the row while keeping the button itself at its natural size (centered in its share), which
+    /// is how the original two-button dialog distributed its buttons.
     /// </summary>
     private static void LayoutButtons(params Button[] order)
     {
@@ -184,19 +186,10 @@ internal static class ConfirmDialog
             for (int i = 0; i < order.Length; i++)
                 row.MoveChild(order[i], i);
 
-            if (row is BoxContainer box)
-                box.Alignment = BoxContainer.AlignmentMode.Begin;
-
-            float minWidth = 0f;
-            foreach (Button button in order)
-                minWidth = Mathf.Max(minWidth, button.GetCombinedMinimumSize().X);
-
             foreach (Button button in order)
             {
-                button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                button.SizeFlagsHorizontal = Control.SizeFlags.Expand | Control.SizeFlags.ShrinkCenter;
                 button.SizeFlagsStretchRatio = 1f;
-                if (minWidth > 0f)
-                    button.CustomMinimumSize = new Vector2(minWidth, button.CustomMinimumSize.Y);
             }
         }
         catch (Exception e)
