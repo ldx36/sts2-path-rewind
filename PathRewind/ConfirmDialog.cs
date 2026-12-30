@@ -146,10 +146,11 @@ internal static class ConfirmDialog
 
         parent.AddChild(dialog);
 
-        // Godot puts the buttons in its own order (the added one came before OK, Cancel last), so
-        // the row is reordered to Cancel / Exit room / Enter room. Layout itself stays exactly as
-        // the two-button dialog had it: every button keeps its natural width and gets an equal
-        // share of the row (expand + shrink-center), spread across the full dialog width.
+        // Godot puts the buttons in its own order (the added one sits between OK and Cancel), so
+        // the button nodes are swapped into the order Cancel / Exit room / Enter room. Everything
+        // else stays exactly as the stock dialog built it: AcceptDialog pads the button row with
+        // expanding spacers (one on each side of every button), which is what spreads the buttons
+        // evenly across the dialog. Those spacers and the buttons' size flags are left untouched.
         LayoutButtons(cancelButton, exitButton, enterButton);
 
         dialog.PopupCentered();
@@ -159,9 +160,10 @@ internal static class ConfirmDialog
     }
 
     /// <summary>
-    /// Orders the given buttons left to right in their shared row and gives each an equal share of
-    /// the row while keeping the button itself at its natural size (centered in its share), which
-    /// is how the original two-button dialog distributed its buttons.
+    /// Orders the given buttons left to right in their shared row without touching the row's own
+    /// layout: Godot's AcceptDialog wraps every button in expanding spacers, and those spacers are
+    /// what give each button its equal share of the dialog width. Only the button nodes are swapped
+    /// between the existing button slots (spacers stay in their slots, size flags stay stock).
     /// </summary>
     private static void LayoutButtons(params Button[] order)
     {
@@ -183,14 +185,28 @@ internal static class ConfirmDialog
             if (row == null)
                 return;
 
-            for (int i = 0; i < order.Length; i++)
-                row.MoveChild(order[i], i);
+            var children = new List<Node>();
+            foreach (Node child in row.GetChildren())
+                children.Add(child);
 
-            foreach (Button button in order)
+            var slots = new List<int>();
+            for (int i = 0; i < children.Count; i++)
             {
-                button.SizeFlagsHorizontal = Control.SizeFlags.Expand | Control.SizeFlags.ShrinkCenter;
-                button.SizeFlagsStretchRatio = 1f;
+                if (children[i] is Button)
+                    slots.Add(i);
             }
+            if (slots.Count != order.Length)
+                return; // Button row is not what we expect; leave it alone.
+
+            for (int i = 0; i < order.Length; i++)
+                children[slots[i]] = order[i];
+
+            // Re-attach every row child (spacers and buttons) in the final order so each button
+            // lands in its slot with the very same spacers on either side as before.
+            foreach (Node child in children)
+                row.RemoveChild(child);
+            foreach (Node child in children)
+                row.AddChild(child);
         }
         catch (Exception e)
         {
@@ -211,8 +227,15 @@ internal static class ConfirmDialog
                 parts.Add($"[{button.Text}] x={button.Position.X:0.#} w={button.Size.X:0.#} " +
                           $"(flags={button.SizeFlagsHorizontal}, ratio={button.SizeFlagsStretchRatio:0.##})");
             }
+            var rowParts = new List<string>();
+            if (order.Length > 0 && order[0]?.GetParent() is Node row)
+            {
+                foreach (Node child in row.GetChildren())
+                    rowParts.Add(child is Button b ? $"[{b.Text}]" : child.GetType().Name);
+            }
             MainFile.Logger.Info($"Rewind dialog layout: row w={rowControl?.Size.X ?? 0f} " +
-                                 $"x={rowControl?.Position.X ?? 0f} -> {string.Join(" | ", parts)}");
+                                 $"x={rowControl?.Position.X ?? 0f} children={string.Join(" ", rowParts)} -> " +
+                                 $"{string.Join(" | ", parts)}");
         }
         catch
         {
