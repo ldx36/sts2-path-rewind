@@ -83,11 +83,6 @@ internal static class ConfirmDialog
         Button cancelButton = dialog.GetCancelButton() ?? FindButtonByText(dialog, cancelText);
         Button exitButton = dialog.AddButton(exitText, false, ExitAction);
 
-        // Godot puts the built-in buttons and the added one in its own order (the added button came
-        // before OK, with Cancel last). The requested order, left to right, is:
-        //   Cancel / Exit room / Enter room.
-        ReorderButtons(cancelButton, exitButton, enterButton);
-
         exitButton.Disabled = !canExit;
         exitButton.TooltipText = canExit ? "" : unavailableTip;
         if (enterButton != null)
@@ -150,15 +145,23 @@ internal static class ConfirmDialog
         }
 
         parent.AddChild(dialog);
+
+        // Godot puts the buttons in its own order (the added one came before OK, Cancel last) and,
+        // once a third button is present, only gives them their text width so they bunch up on the
+        // left. Lay them out explicitly: Cancel / Exit room / Enter room, wide and evenly split.
+        LayoutButtons(cancelButton, exitButton, enterButton);
+
         dialog.PopupCentered();
+
+        // Log the final geometry once the dialog has been sized, to confirm the even split.
+        Callable.From(() => LogButtonGeometry(cancelButton, exitButton, enterButton)).CallDeferred();
     }
 
     /// <summary>
-    /// Puts the given buttons first in their shared button row, in the given order. Godot's dialog
-    /// keeps the buttons in one HBoxContainer; moving children is the only way to control the
-    /// order because the C++ side owns the layout.
+    /// Orders the given buttons left to right in their shared row and stretches all of them to an
+    /// equal share of the row's full width.
     /// </summary>
-    private static void ReorderButtons(params Button[] order)
+    private static void LayoutButtons(params Button[] order)
     {
         try
         {
@@ -180,10 +183,47 @@ internal static class ConfirmDialog
 
             for (int i = 0; i < order.Length; i++)
                 row.MoveChild(order[i], i);
+
+            if (row is BoxContainer box)
+                box.Alignment = BoxContainer.AlignmentMode.Begin;
+
+            float minWidth = 0f;
+            foreach (Button button in order)
+                minWidth = Mathf.Max(minWidth, button.GetCombinedMinimumSize().X);
+
+            foreach (Button button in order)
+            {
+                button.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+                button.SizeFlagsStretchRatio = 1f;
+                if (minWidth > 0f)
+                    button.CustomMinimumSize = new Vector2(minWidth, button.CustomMinimumSize.Y);
+            }
         }
         catch (Exception e)
         {
-            MainFile.Logger.Warn($"Could not reorder dialog buttons: {e.Message}");
+            MainFile.Logger.Warn($"Could not lay out dialog buttons: {e.Message}");
+        }
+    }
+
+    private static void LogButtonGeometry(params Button[] order)
+    {
+        try
+        {
+            Control rowControl = order.Length > 0 ? order[0]?.GetParent() as Control : null;
+            var parts = new List<string>();
+            foreach (Button button in order)
+            {
+                if (button == null)
+                    continue;
+                parts.Add($"[{button.Text}] x={button.Position.X:0.#} w={button.Size.X:0.#} " +
+                          $"(flags={button.SizeFlagsHorizontal}, ratio={button.SizeFlagsStretchRatio:0.##})");
+            }
+            MainFile.Logger.Info($"Rewind dialog layout: row w={rowControl?.Size.X ?? 0f} " +
+                                 $"x={rowControl?.Position.X ?? 0f} -> {string.Join(" | ", parts)}");
+        }
+        catch
+        {
+            // logging only
         }
     }
 
