@@ -69,7 +69,7 @@ dotnet build PathRewind/PathRewind.csproj -c Release
 - **进房快照**：在 `SaveManager.SaveRun` 的前缀里捕获——当 `RunManager.EnterMapPointInternal` 以 `SaveRun(null, ...)` 保存「进入节点」这一刻（已写入已访问坐标、尚未生成房间）时，记录同一时刻的 `RunManager.ToSave(null)`，保存为 `a{幕}_r{行}_c{列}.json`。
 - **出房快照**：同样在 `SaveManager.SaveRun` 的前缀里捕获，但针对带 `preFinishedRoom` 的存档——战斗胜利时 `RunManager.EndCombatInternal` 先 `MarkPreFinished()` 再 `SaveRun(room, ...)`（奖励界面尚未弹出、卡牌还没选），事件状态变化时 `EventRoom.OnEventStateChanged` 也会 `SaveRun(this, ...)`。此时记录 `RunManager.ToSave(preFinishedRoom)`，保存为 `a{幕}_r{行}_c{列}_exit.json`。它和游戏自己写的存档完全同构（`PreFinishedRoom` 是标准战斗/事件房间），读档时游戏原生 `AbstractRoom.FromSerializable` / `CombatRoom.FromSerializable` 即可还原成「已结束的房间」，进入后显示奖励界面；因此单人和多人（`StartHost` 继续联机存档流程）都适用。只有游戏会写中途状态的房间（战斗、事件）才有「出房」快照。
 - 回溯时走游戏原生读档路径（`RunState.FromSerializable` → `SetUpSavedSingleplayer` → `NGame.LoadRun(state, save.PreFinishedRoom)`，与游戏「继续」同一路径；多人走 `NMultiplayerSubmenu.StartHost(save)`）。
-- 对话框按钮顺序：Godot 的 `ConfirmationDialog` 把自加的按钮放在 OK 前、Cancel 放最后，所以创建后把按钮行（`HBoxContainer`）里的子节点重新 `MoveChild` 成 取消 / 出房 / 进房，并把顺序写入日志（`Rewind dialog buttons: ...`）便于排查。
+- 对话框按钮顺序：Godot 的 `ConfirmationDialog` 把自加的按钮放在 OK 前、Cancel 放最后，所以创建后把按钮行（`HBoxContainer`）里的三个按钮节点互换到 取消 / 出房 / 进房 的原有按钮槽位；`AcceptDialog` 自带的弹性 spacer 与按钮原始 size flags 都保持不动（正是这些 spacer 让三个按钮像原版两按钮对话框一样自然均分整行宽度），顺序写入日志（`Rewind dialog buttons: ...`）便于排查。
 - 快照通过官方 `MegaCrit.Sts2.Core.Modding.ModStorage` API 读写，符合 Workshop 规则第 5 条。
 
 ## License
